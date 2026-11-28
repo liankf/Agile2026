@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}7-ELEVEN {{ store.name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>7-ELEVEN {{ store.name }}</h1>
+  <p class="lead">打烊前先預訂今天沒賣完的鮮食，再到店付款取餐</p>
+  <p class="meta">{{ store.address }}</p>
+  <form method="post" action="{{ url_for('select_store') }}" class="store-switch" aria-label="切換門市">
+    {% for s in stores %}
+    <button class="btn-text" name="store_id" value="{{ s.id }}" aria-pressed="{{ 'true' if s.id == store.id else 'false' }}">{{ s.name }}</button>
+    {% endfor %}
+  </form>
+</header>
+
+<ul class="list item-grid">
+  {% for item in items %}
+  {% set in_stock = stock[item.id] %}
+  {% set in_cart = cart.get(item.id, 0) %}
+  {% set available = in_stock - in_cart %}
+  <li class="card item{% if not in_stock %} sold-out{% endif %}">
+    <div class="item-info">
+      <div class="item-title">
+        <h2>{{ item.name }}</h2>
+        <span class="tag">{{ item.category }}</span>
+      </div>
+      <p class="price">
+        <span class="figure price-now">${{ item.price }}</span>
+        <s>原價 ${{ item.original_price }}</s>
+        <span class="figure save">省 {{ (100 - item.price * 100 / item.original_price) | round | int }}%</span>
+      </p>
+      <p class="stock">
+        <span class="ticks{% if available <= 2 %} ticks-low{% endif %}" aria-hidden="true">
+          {% for _ in range([in_stock, 8] | min) %}
+          <i class="{% if loop.index0 >= available %}taken{% endif %}{% if loop.index0 == available and added == item.id %} just-taken{% endif %}"></i>
+          {% endfor %}
+        </span>
+        剩餘 {{ available }} 份{% if in_cart %}，已有 {{ in_cart }} 份在購物車{% endif %}
+      </p>
+      <p class="detail"><span class="label">有效期限</span><span class="figure">{{ item.expires_at }}</span></p>
+    </div>
+    {% if not in_stock %}
+    <p class="item-note">已售完</p>
+    {% elif not available %}
+    <p class="item-note">已在購物車</p>
+    {% else %}
+    <form method="post" action="{{ url_for('cart_add', item_id=item.id) }}" data-no-reload>
+      <button class="btn" aria-label="將{{ item.name }}加入購物車">加入購物車</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

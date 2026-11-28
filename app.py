@@ -1,0 +1,188 @@
+import segno
+from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+
+import data
+
+app = Flask(__name__)
+app.secret_key = "dev"
+
+
+def current_store():
+    return data.get_store(session.get("store_id", data.STORES[0]["id"]))
+
+
+@app.get("/")
+def index():
+    store = current_store()
+    stock = data.STOCK[store["id"]]
+    items = sorted(data.ITEMS, key=lambda item: stock[item["id"]] == 0)
+    return render_template(
+        "index.html",
+        stores=data.STORES,
+        store=store,
+        items=items,
+        stock=stock,
+        cart=data.CART,
+        added=request.args.get("added", type=int),
+    )
+
+
+@app.post("/store")
+def select_store():
+    store = data.get_store(request.form.get("store_id", type=int))
+    if store is None:
+        abort(400)
+    current = current_store()
+    if data.CART and store["id"] != current["id"]:
+        flash(f"購物車裡還有「{current['name']}」的餐點，請先送出訂單或移除餐點，再切換門市", "error")
+    else:
+        session["store_id"] = store["id"]
+    return redirect(url_for("index"))
+
+
+@app.get("/cart")
+def cart():
+    lines = cart_lines()
+    total = sum(line["subtotal"] for line in lines)
+    return render_template("cart.html", lines=lines, total=total, store=current_store())
+
+
+@app.post("/cart/<int:item_id>/add")
+def cart_add(item_id):
+    item = data.get_item(item_id)
+    if item is None:
+        abort(404)
+    if add_one(item):
+        flash(f"已將「{item['name']}」加入購物車", "success")
+        return redirect(url_for("index", added=item_id))
+    return redirect(url_for("index"))
+
+
+@app.post("/cart/<int:item_id>/increase")
+def cart_increase(item_id):
+    item = data.get_item(item_id)
+    if item is None:
+        abort(404)
+    add_one(item)
+    return redirect(url_for("cart"))
+
+
+@app.post("/cart/<int:item_id>/decrease")
+def cart_decrease(item_id):
+    qty = data.CART.get(item_id, 0) - 1
+    if qty > 0:
+        data.CART[item_id] = qty
+    else:
+        data.CART.pop(item_id, None)
+    return redirect(url_for("cart"))
+
+
+@app.post("/cart/<int:item_id>/remove")
+def cart_remove(item_id):
+    data.CART.pop(item_id, None)
+    return redirect(url_for("cart"))
+
+
+@app.post("/checkout")
+def checkout():
+    lines = cart_lines()
+    if not lines:
+        flash("購物車是空的，沒有送出訂單", "error")
+        return redirect(url_for("cart"))
+    store = current_store()
+    order = {
+        "id": len(data.ORDERS) + 1,
+        "store_id": store["id"],
+        "lines": lines,
+        "total": sum(line["subtotal"] for line in lines),
+        "status": "待取餐",
+    }
+    stock = data.STOCK[store["id"]]
+    for line in lines:
+        stock[line["item_id"]] -= line["qty"]
+    data.ORDERS.append(order)
+    data.CART.clear()
+    flash(f"訂單 #{order['id']} 已送出，請到店付款取餐", "success")
+    return redirect(url_for("orders"))
+
+
+def add_one(item):
+    stock = data.STOCK[current_store()["id"]][item["id"]]
+    qty = data.CART.get(item["id"], 0)
+    if qty >= stock:
+        flash(f"「{item['name']}」庫存只剩 {stock} 份，無法再增加", "error")
+        return False
+    data.CART[item["id"]] = qty + 1
+    return True
+
+
+def cart_lines():
+    lines = []
+    for item_id, qty in data.CART.items():
+        item = data.get_item(item_id)
+        lines.append({
+            "item_id": item_id,
+            "name": item["name"],
+            "expires_at": item["expires_at"],
+            "price": item["price"],
+            "qty": qty,
+            "subtotal": item["price"] * qty,
+        })
+    return lines
+
+
+@app.get("/orders")
+def orders():
+    rows = []
+    for order in reversed(data.ORDERS):
+        qr = qr_svg(order["id"]) if order["status"] == "待取餐" else None
+        rows.append((order, data.get_store(order["store_id"]), qr))
+    return render_template("orders.html", rows=rows)
+
+
+@app.post("/orders/<int:order_id>/cancel")
+def cancel_order(order_id):
+    order = data.get_order(order_id)
+    if order is None:
+        abort(404)
+    if order["status"] == "已取消":
+        flash(f"訂單 #{order_id} 之前已經取消了", "error")
+    else:
+        order["status"] = "已取消"
+        stock = data.STOCK[order["store_id"]]
+        for line in order["lines"]:
+            stock[line["item_id"]] += line["qty"]
+        flash(f"訂單 #{order_id} 已取消", "success")
+    return redirect(url_for("orders"))
+
+
+def qr_svg(order_id):
+    return segno.make(f"ORDER-{order_id}", micro=False).svg_inline(scale=4, light="white")
+
+
+@app.post("/theme")
+def theme():
+    choice = request.form.get("theme")
+    if choice not in ("light", "dark"):
+        abort(400)
+    session["theme"] = choice
+    target = request.form.get("next", "")
+    if not target.startswith("/") or target.startswith("//"):
+        target = "/"
+    return redirect(target)
+
+
+@app.context_processor
+def template_globals():
+    theme = session.get("theme", "light")
+    other = "light" if theme == "dark" else "dark"
+    return {
+        "cart_count": sum(data.CART.values()),
+        "theme": theme,
+        "other_theme": other,
+        "theme_label": "淺色" if other == "light" else "深色",
+    }
+
+
+if __name__ == "__main__":
+    app.run(debug=True)

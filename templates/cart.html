@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}購物車{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>購物車</h1>
+  {% if lines %}
+  <p class="lead">到「7-ELEVEN {{ store.name }}」（{{ store.address }}）付款取餐</p>
+  {% endif %}
+</header>
+
+{% if lines %}
+<div class="cart-layout">
+  <ul class="card cart-lines">
+    {% for line in lines %}
+    <li class="cart-line">
+      <div class="line-info">
+        <h2>{{ line.name }}</h2>
+        <p class="figure unit">單價 ${{ line.price }}</p>
+        <p class="detail"><span class="label">有效期限</span><span class="figure">{{ line.expires_at }}</span></p>
+      </div>
+      <form method="post" class="line-actions" data-no-reload>
+        <div class="stepper">
+          <button class="btn btn-square" formaction="{{ url_for('cart_decrease', item_id=line.item_id) }}" aria-label="減少{{ line.name }}的數量">−</button>
+          <span class="figure qty"><span class="visually-hidden">數量</span>{{ line.qty }}</span>
+          <button class="btn btn-square" formaction="{{ url_for('cart_increase', item_id=line.item_id) }}" aria-label="增加{{ line.name }}的數量">+</button>
+        </div>
+        <button class="btn-text" formaction="{{ url_for('cart_remove', item_id=line.item_id) }}" aria-label="移除{{ line.name }}">移除</button>
+      </form>
+      <p class="subtotal"><span class="label">小計</span><span class="figure">${{ line.subtotal }}</span></p>
+    </li>
+    {% endfor %}
+  </ul>
+
+  <section class="card checkout">
+    <p class="label">合計</p>
+    <p class="figure checkout-total">${{ total }}</p>
+    <p class="checkout-note">取餐時到店付款</p>
+    <form method="post" action="{{ url_for('checkout') }}">
+      <button class="btn btn-primary btn-block">送出訂單（到店付款）</button>
+    </form>
+  </section>
+</div>
+{% else %}
+<div class="card empty">
+  <p>購物車是空的</p>
+  <a class="btn btn-primary" href="{{ url_for('index') }}">去看看今天的剩食</a>
+</div>
+{% endif %}
+{% endblock %}

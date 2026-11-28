@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %}｜友善食光</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='no-reload.js') }}" defer></script>
+</head>
+<body>
+  <a class="jump-link" href="#main">跳到主要內容</a>
+
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="{{ url_for('index') }}" {% if request.endpoint == "index" %}aria-current="page"{% endif %}>友善食光</a>
+      <nav aria-label="主選單">
+        <a href="{{ url_for('cart') }}" class="{% if added %}cart-bump{% endif %}" {% if request.endpoint == "cart" %}aria-current="page"{% endif %}>購物車{% if cart_count %}（{{ cart_count }}）{% endif %}</a>
+        <a href="{{ url_for('orders') }}" {% if request.endpoint == "orders" %}aria-current="page"{% endif %}>訂單</a>
+      </nav>
+      <form method="post" action="{{ url_for('theme') }}" class="theme-form">
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <button name="theme" value="{{ other_theme }}" aria-label="切換成{{ theme_label }}主題">{{ theme_label }}</button>
+      </form>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div id="messages" aria-live="polite">
+      {% for category, message in get_flashed_messages(with_categories=true) %}
+      <p class="flash flash-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}"><span class="dot" aria-hidden="true"></span>{{ message }}</p>
+      {% endfor %}
+    </div>
+
+    <div id="content">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</body>
+</html>
