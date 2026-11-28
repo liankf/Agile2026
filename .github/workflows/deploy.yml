@@ -1,0 +1,28 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+        run: |
+          KEY="$RUNNER_TEMP/key"
+          echo "$SSH_KEY" | tr -d '\r' > "$KEY"
+          chmod 600 "$KEY"
+          ssh -i "$KEY" -o StrictHostKeyChecking=accept-new agile@"$SSH_HOST" '
+            cd ~/agile &&
+            git fetch origin main &&
+            git reset --hard origin/main &&
+            .venv/bin/pip install -r requirements.txt &&
+            sudo systemctl restart agile
+          '
