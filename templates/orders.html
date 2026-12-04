@@ -28,10 +28,14 @@
   </li>
   {% endfor %}
 </ul>
-<p class="order-total">
-  <span class="label">合計</span>
+<div class="price-summary">
+<p class="summary-row"><span class="label">原價合計</span><span class="figure">${{ order.original_total }}</span></p>
+<p class="summary-row"><span class="label">折扣</span><span class="figure">−${{ order.original_total - order.total }}</span></p>
+<p class="order-total summary-total">
+  <span class="label">應付合計</span>
   <span class="amount"><span class="figure">${{ order.total }}</span>{% if order.status == "待取餐" %}<span class="pay">（到店付款）</span>{% endif %}</span>
 </p>
+</div>
 {% endmacro %}
 
 {% block content %}

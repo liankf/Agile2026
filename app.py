@@ -58,6 +58,7 @@ def cart():
         "cart.html",
         lines=lines,
         total=total,
+        original_total=sum(line["original_subtotal"] for line in lines),
         pickup_by=pickup_deadline(lines),
         store=current_store(),
     )
@@ -111,6 +112,7 @@ def checkout():
         "store_id": store["id"],
         "lines": lines,
         "total": sum(line["subtotal"] for line in lines),
+        "original_total": sum(line["original_subtotal"] for line in lines),
         "pickup_by": pickup_deadline(lines),
         "status": "待取餐",
     }
@@ -144,6 +146,7 @@ def cart_lines():
             "price": item["price"],
             "qty": qty,
             "subtotal": item["price"] * qty,
+            "original_subtotal": item["original_price"] * qty,
         })
     return lines
 
