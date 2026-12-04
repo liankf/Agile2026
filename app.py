@@ -1,4 +1,7 @@
+import json
+import os
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import segno
@@ -22,6 +25,36 @@ TAIPEI = ZoneInfo("Asia/Taipei")
 
 def now():
     return datetime.now(TAIPEI)
+
+
+# 訂單存在 instance/orders.json。部署只做 git reset --hard，不會動到沒被追蹤的檔案，
+# 所以重新部署、重開服務後訂單都還在。
+ORDERS_FILE = Path(app.instance_path) / "orders.json"
+
+
+def save_orders():
+    try:
+        ORDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ORDERS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data.ORDERS, ensure_ascii=False, default=datetime.isoformat), encoding="utf-8")
+        os.replace(tmp, ORDERS_FILE)
+    except OSError:
+        app.logger.exception("無法寫入 %s，訂單只保留在記憶體中", ORDERS_FILE)
+
+
+def load_orders():
+    if not ORDERS_FILE.exists():
+        return
+    for order in json.loads(ORDERS_FILE.read_text(encoding="utf-8")):
+        order["pickup_by"] = datetime.fromisoformat(order["pickup_by"])
+        for line in order["lines"]:
+            line["expires_at"] = datetime.fromisoformat(line["expires_at"])
+        data.ORDERS.append(order)
+        # 庫存每次啟動都是新的一批：還在等取餐的訂單先扣掉，取消時退回才不會超過原本的數量
+        if order["status"] == "待取餐":
+            stock = data.STOCK[order["store_id"]]
+            for line in order["lines"]:
+                stock[line["item_id"]] -= line["qty"]
 
 
 def current_store():
@@ -163,6 +196,7 @@ def checkout():
     for line in lines:
         stock[line["item_id"]] -= line["qty"]
     data.ORDERS.append(order)
+    save_orders()
     data.CART.clear()
     flash(f"訂單 #{order['id']} 已送出，請到店付款取餐", "success")
     return redirect(url_for("orders"))
@@ -205,10 +239,14 @@ def pickup_deadline(lines):
 def cancel_overdue_orders():
     """超過最後取餐時間仍未取餐的訂單直接取消；餐點已過期，不退回庫存。"""
     current = now()
+    changed = False
     for order in data.ORDERS:
         if order["status"] == "待取餐" and current >= order["pickup_by"]:
             order["status"] = "已取消"
             order["cancel_reason"] = "逾期未取餐"
+            changed = True
+    if changed:
+        save_orders()
 
 
 @app.get("/orders")
@@ -232,6 +270,7 @@ def cancel_order(order_id):
         stock = data.STOCK[order["store_id"]]
         for line in order["lines"]:
             stock[line["item_id"]] += line["qty"]
+        save_orders()
         flash(f"訂單 #{order_id} 已取消", "success")
     return redirect(url_for("orders"))
 
@@ -259,6 +298,8 @@ def format_datetime(value):
         return (value - timedelta(days=1)).strftime("%Y/%m/%d 24:00")
     return value.strftime("%Y/%m/%d %H:%M")
 
+
+load_orders()
 
 @app.context_processor
 def template_globals():
