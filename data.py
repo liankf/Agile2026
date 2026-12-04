@@ -31,6 +31,8 @@ ITEMS = [
     {"id": 24, "name": "奶酥麵包", "category": "麵包", "price": 26, "original_price": 40, "expires_at": "明天 12:00"},
 ]
 
+CATEGORIES = list(dict.fromkeys(item["category"] for item in ITEMS))
+
 STOCK = {}
 CART = {}
 ORDERS = []

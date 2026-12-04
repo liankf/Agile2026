@@ -19,16 +19,29 @@ def current_store():
     return data.get_store(session.get("store_id", data.STORES[0]["id"]))
 
 
+def current_category():
+    category = request.args.get("category", "")
+    if category and category not in data.CATEGORIES:
+        abort(400)
+    return category
+
+
 @app.get("/")
 def index():
     store = current_store()
     stock = data.STOCK[store["id"]]
+    category = current_category()
     sort = session.get("sort", "default")
+    items = sorted_items(sort, stock)
+    if category:
+        items = [item for item in items if item["category"] == category]
     return render_template(
         "index.html",
         stores=data.STORES,
         store=store,
-        items=sorted_items(sort, stock),
+        categories=data.CATEGORIES,
+        category=category,
+        items=items,
         stock=stock,
         cart=data.CART,
         added=request.args.get("added", type=int),
@@ -42,12 +55,13 @@ def select_store():
     store = data.get_store(request.form.get("store_id", type=int))
     if store is None:
         abort(400)
+    category = current_category()
     current = current_store()
     if data.CART and store["id"] != current["id"]:
         flash(f"購物車裡還有「{current['name']}」的餐點，請先送出訂單或移除餐點，再切換門市", "error")
     else:
         session["store_id"] = store["id"]
-    return redirect(url_for("index"))
+    return redirect(url_for("index", category=category or None))
 
 
 @app.post("/sort/<sort>")
@@ -55,7 +69,7 @@ def select_sort(sort):
     if sort not in SORTS:
         abort(404)
     session["sort"] = sort
-    return redirect(url_for("index"))
+    return redirect(url_for("index", category=current_category() or None))
 
 
 def sorted_items(sort, stock):
@@ -80,10 +94,11 @@ def cart_add(item_id):
     item = data.get_item(item_id)
     if item is None:
         abort(404)
+    category = current_category()
     if add_one(item):
         flash(f"已將「{item['name']}」加入購物車", "success")
-        return redirect(url_for("index", added=item_id))
-    return redirect(url_for("index"))
+        return redirect(url_for("index", category=category or None, added=item_id))
+    return redirect(url_for("index", category=category or None))
 
 
 @app.post("/cart/<int:item_id>/increase")

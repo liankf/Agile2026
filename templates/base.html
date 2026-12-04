@@ -21,7 +21,7 @@
         <a href="{{ url_for('orders') }}" {% if request.endpoint == "orders" %}aria-current="page"{% endif %}>訂單</a>
       </nav>
       <form method="post" action="{{ url_for('theme') }}" class="theme-form">
-        <input type="hidden" name="next" value="{{ request.path }}">
+        <input type="hidden" name="next" value="{{ request.path }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
         <button name="theme" value="{{ other_theme }}" aria-label="切換成{{ theme_label }}主題">{{ theme_label }}</button>
       </form>
     </div>

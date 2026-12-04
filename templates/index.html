@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}7-ELEVEN {{ store.name }}{% endblock %}
+{% block title %}{% if category %}{{ category }}｜{% endif %}7-ELEVEN {{ store.name }}{% endblock %}
 
 {% block content %}
 <header class="page-head">
   <h1>7-ELEVEN {{ store.name }}</h1>
   <p class="lead">打烊前先預訂今天沒賣完的鮮食，再到店付款取餐</p>
   <p class="meta">{{ store.address }}</p>
-  <form method="post" action="{{ url_for('select_store') }}" class="store-switch" aria-label="切換門市">
+  <form method="post" action="{{ url_for('select_store', category=category or None) }}" class="store-switch" aria-label="切換門市">
     {% for s in stores %}
     <button class="btn-text" name="store_id" value="{{ s.id }}" aria-pressed="{{ 'true' if s.id == store.id else 'false' }}">{{ s.name }}</button>
     {% endfor %}
@@ -14,10 +14,18 @@
   <form method="post" class="sort-switch" aria-label="排序" data-no-reload>
     <span class="label" aria-hidden="true">排序</span>
     {% for key, label in sorts.items() %}
-    <button class="btn-text" formaction="{{ url_for('select_sort', sort=key) }}" aria-pressed="{{ 'true' if key == sort else 'false' }}">{{ label }}</button>
+    <button class="btn-text" formaction="{{ url_for('select_sort', sort=key, category=category or None) }}" aria-pressed="{{ 'true' if key == sort else 'false' }}">{{ label }}</button>
     {% endfor %}
   </form>
 </header>
+
+<nav class="category-filter" aria-label="食物類別">
+  <span class="label" aria-hidden="true">類別</span>
+  <a class="btn-text" href="{{ url_for('index') }}" {% if not category %}aria-current="page"{% endif %}>全部</a>
+  {% for name in categories %}
+  <a class="btn-text" href="{{ url_for('index', category=name) }}" {% if name == category %}aria-current="page"{% endif %}>{{ name }}</a>
+  {% endfor %}
+</nav>
 
 <ul class="list item-grid">
   {% for item in items %}
@@ -50,7 +58,7 @@
     {% elif not available %}
     <p class="item-note">已在購物車</p>
     {% else %}
-    <form method="post" action="{{ url_for('cart_add', item_id=item.id) }}" data-no-reload>
+    <form method="post" action="{{ url_for('cart_add', item_id=item.id, category=category or None) }}" data-no-reload>
       <button class="btn" aria-label="將{{ item.name }}加入購物車">加入購物車</button>
     </form>
     {% endif %}

@@ -9,6 +9,7 @@ The customer-facing app for **7-ELEVEN 友善食光**: browse a store's unsold f
 ## Features
 
 - **Storefront** — items near expiry at a discount, with price, expiry and remaining stock per store; switch stores and sort by price or discount from the home page
+- **Category filter** — narrow the storefront to one food category; the choice lives in the URL and survives sorting, adding to the cart, switching store and theme
 - **Cart** — add and adjust quantities, capped by the store's remaining stock; cart actions update the page in place without a full reload
 - **Orders** — checkout issues an order with a QR code to present in store; pending orders can be cancelled, returning items to stock
 - **Theming** — light and dark themes, remembered for the session
