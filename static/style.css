@@ -631,9 +631,19 @@ main.container {
   gap: 16px;
 }
 
+.summary-row .figure {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
 .summary-total {
   padding-top: 8px;
   border-top: 1px solid var(--line);
+}
+
+.summary-total .figure {
+  color: inherit;
+  font-weight: 500;
 }
 
 .checkout-note {
@@ -669,7 +679,6 @@ main.container {
 
 .pickup .figure {
   color: var(--accent);
-  font-weight: 600;
   white-space: nowrap;
 }
 

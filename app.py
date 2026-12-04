@@ -237,7 +237,7 @@ def cancel_order(order_id):
 
 
 def qr_svg(order_id):
-    return segno.make(f"ORDER-{order_id}", micro=False).svg_inline(scale=4, light="white")
+    return segno.make(f"ORDER-{order_id}", micro=False).svg_inline(scale=5.5, light="white")
 
 
 @app.post("/theme")
