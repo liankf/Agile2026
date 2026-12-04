@@ -11,6 +11,12 @@
     <button class="btn-text" name="store_id" value="{{ s.id }}" aria-pressed="{{ 'true' if s.id == store.id else 'false' }}">{{ s.name }}</button>
     {% endfor %}
   </form>
+  <form method="post" class="sort-switch" aria-label="排序" data-no-reload>
+    <span class="label" aria-hidden="true">排序</span>
+    {% for key, label in sorts.items() %}
+    <button class="btn-text" formaction="{{ url_for('select_sort', sort=key) }}" aria-pressed="{{ 'true' if key == sort else 'false' }}">{{ label }}</button>
+    {% endfor %}
+  </form>
 </header>
 
 <ul class="list item-grid">

@@ -6,6 +6,14 @@ import data
 app = Flask(__name__)
 app.secret_key = "dev"
 
+SORTS = {
+    "default": "預設",
+    "price-asc": "價格：低到高",
+    "price-desc": "價格：高到低",
+    "discount-desc": "折扣：大到小",
+    "discount-asc": "折扣：小到大",
+}
+
 
 def current_store():
     return data.get_store(session.get("store_id", data.STORES[0]["id"]))
@@ -15,15 +23,17 @@ def current_store():
 def index():
     store = current_store()
     stock = data.STOCK[store["id"]]
-    items = sorted(data.ITEMS, key=lambda item: stock[item["id"]] == 0)
+    sort = session.get("sort", "default")
     return render_template(
         "index.html",
         stores=data.STORES,
         store=store,
-        items=items,
+        items=sorted_items(sort, stock),
         stock=stock,
         cart=data.CART,
         added=request.args.get("added", type=int),
+        sorts=SORTS,
+        sort=sort,
     )
 
 
@@ -38,6 +48,24 @@ def select_store():
     else:
         session["store_id"] = store["id"]
     return redirect(url_for("index"))
+
+
+@app.post("/sort/<sort>")
+def select_sort(sort):
+    if sort not in SORTS:
+        abort(404)
+    session["sort"] = sort
+    return redirect(url_for("index"))
+
+
+def sorted_items(sort, stock):
+    field, _, direction = sort.partition("-")
+    items = data.ITEMS
+    if field == "price":
+        items = sorted(items, key=lambda item: item["price"], reverse=direction == "desc")
+    elif field == "discount":
+        items = sorted(items, key=lambda item: 1 - item["price"] / item["original_price"], reverse=direction == "desc")
+    return sorted(items, key=lambda item: stock[item["id"]] == 0)
 
 
 @app.get("/cart")

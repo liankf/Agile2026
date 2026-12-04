@@ -423,11 +423,16 @@ main.container {
   color: var(--text-2);
 }
 
-.store-switch {
+.store-switch,
+.sort-switch {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+}
+
+.sort-switch {
+  align-items: center;
 }
 
 .btn-text[aria-pressed="true"] {
