@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -27,19 +28,37 @@ def now():
     return datetime.now(TAIPEI)
 
 
-# 訂單存在 instance/orders.json。部署只做 git reset --hard，不會動到沒被追蹤的檔案，
-# 所以重新部署、重開服務後訂單都還在。
+# 訂單與購物車存在 instance/ 底下。部署只做 git reset --hard，不會動到沒被追蹤的檔案，
+# 所以重新部署、重開服務後都還在。
 ORDERS_FILE = Path(app.instance_path) / "orders.json"
+CART_FILE = Path(app.instance_path) / "cart.json"
+
+
+def write_json(path, value):
+    """先寫到這個執行緒專用的暫存檔再整個換上，同時有兩個請求在寫也不會寫壞檔案。"""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(value, ensure_ascii=False, default=datetime.isoformat), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        app.logger.exception("無法寫入 %s，資料只保留在記憶體中", path)
 
 
 def save_orders():
-    try:
-        ORDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ORDERS_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data.ORDERS, ensure_ascii=False, default=datetime.isoformat), encoding="utf-8")
-        os.replace(tmp, ORDERS_FILE)
-    except OSError:
-        app.logger.exception("無法寫入 %s，訂單只保留在記憶體中", ORDERS_FILE)
+    write_json(ORDERS_FILE, data.ORDERS)
+
+
+def save_cart():
+    write_json(CART_FILE, data.CART)
+
+
+def load_cart():
+    if not CART_FILE.exists():
+        return
+    for item_id, qty in json.loads(CART_FILE.read_text(encoding="utf-8")).items():
+        if data.get_item(int(item_id)):  # JSON 的鍵是字串；已下架的品項直接略過
+            data.CART[int(item_id)] = qty
 
 
 def load_orders():
@@ -167,12 +186,14 @@ def cart_decrease(item_id):
         data.CART[item_id] = qty
     else:
         data.CART.pop(item_id, None)
+    save_cart()
     return redirect(url_for("cart"))
 
 
 @app.post("/cart/<int:item_id>/remove")
 def cart_remove(item_id):
     data.CART.pop(item_id, None)
+    save_cart()
     return redirect(url_for("cart"))
 
 
@@ -198,6 +219,7 @@ def checkout():
     data.ORDERS.append(order)
     save_orders()
     data.CART.clear()
+    save_cart()
     flash(f"訂單 #{order['id']} 已送出，請到店付款取餐", "success")
     return redirect(url_for("orders"))
 
@@ -209,6 +231,7 @@ def add_one(item):
         flash(f"「{item['name']}」庫存只剩 {stock} 份，無法再增加", "error")
         return False
     data.CART[item["id"]] = qty + 1
+    save_cart()
     return True
 
 
@@ -300,6 +323,7 @@ def format_datetime(value):
 
 
 load_orders()
+load_cart()
 
 @app.context_processor
 def template_globals():
