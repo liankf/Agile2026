@@ -605,6 +605,23 @@ main.container {
   line-height: 1;
 }
 
+.price-summary {
+  display: grid;
+  gap: 8px;
+}
+
+.summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.summary-total {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
 .checkout-note {
   color: var(--text-2);
   font-size: 14px;
