@@ -48,6 +48,8 @@ Every push to `main` is deployed automatically to **[agile.liankf.com](https://a
 3. Installs `requirements.txt` into the host's `.venv`.
 4. Restarts the `agile` systemd service.
 
+Orders are saved to `instance/orders.json` inside the checkout. `git reset --hard` leaves this untracked file alone, so orders survive redeploys and restarts.
+
 The host is expected to hold a checkout at `~/agile` with a virtualenv at `.venv` and a systemd unit named `agile`. Two repository secrets are required:
 
 | Secret     | Purpose                           |
