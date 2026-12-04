@@ -5,19 +5,24 @@
 <div class="order-head">
   <h2 class="figure">訂單 #{{ order.id }}</h2>
   <span class="status{% if order.status == '已取消' %} status-muted{% endif %}">
-    {%- if order.status == "待取餐" %}<span class="dot" aria-hidden="true"></span>{% endif %}{{ order.status }}
+    {%- if order.status == "待取餐" %}<span class="dot" aria-hidden="true"></span>{% endif %}{{ order.status }}{% if order.cancel_reason %}（{{ order.cancel_reason }}）{% endif %}
   </span>
 </div>
 <div class="order-store">
   <p>7-ELEVEN {{ store.name }}</p>
   <p class="meta">{{ store.address }}</p>
 </div>
+{% if order.pickup_by %}
+<div class="pickup{% if order.status == '已取消' %} pickup-muted{% endif %}">
+  <p><span class="label">最後取餐時間</span><span class="figure">{{ order.pickup_by | datetime }}</span></p>
+</div>
+{% endif %}
 <ul class="order-lines">
   {% for line in order.lines %}
   <li>
     <div>
       <span>{{ line.name }} <span class="figure">× {{ line.qty }}</span></span>
-      <p class="detail"><span class="label">有效期限</span><span class="figure">{{ line.expires_at }}</span></p>
+      <p class="detail"><span class="label">有效期限</span><span class="figure">{{ line.expires_at | datetime }}</span></p>
     </div>
     <span class="figure">${{ line.subtotal }}</span>
   </li>

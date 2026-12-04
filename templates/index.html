@@ -37,7 +37,7 @@
         </span>
         剩餘 {{ available }} 份{% if in_cart %}，已有 {{ in_cart }} 份在購物車{% endif %}
       </p>
-      <p class="detail"><span class="label">有效期限</span><span class="figure">{{ item.expires_at }}</span></p>
+      <p class="detail"><span class="label">有效期限</span><span class="figure">{{ expires[item.id] | datetime }}</span></p>
     </div>
     {% if not in_stock %}
     <p class="item-note">已售完</p>

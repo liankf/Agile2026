@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import segno
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 
@@ -5,6 +8,12 @@ import data
 
 app = Flask(__name__)
 app.secret_key = "dev"
+
+TAIPEI = ZoneInfo("Asia/Taipei")
+
+
+def now():
+    return datetime.now(TAIPEI)
 
 
 def current_store():
@@ -22,6 +31,7 @@ def index():
         store=store,
         items=items,
         stock=stock,
+        expires={item["id"]: data.expires_at(item, now()) for item in items},
         cart=data.CART,
         added=request.args.get("added", type=int),
     )
@@ -44,7 +54,13 @@ def select_store():
 def cart():
     lines = cart_lines()
     total = sum(line["subtotal"] for line in lines)
-    return render_template("cart.html", lines=lines, total=total, store=current_store())
+    return render_template(
+        "cart.html",
+        lines=lines,
+        total=total,
+        pickup_by=pickup_deadline(lines),
+        store=current_store(),
+    )
 
 
 @app.post("/cart/<int:item_id>/add")
@@ -95,6 +111,7 @@ def checkout():
         "store_id": store["id"],
         "lines": lines,
         "total": sum(line["subtotal"] for line in lines),
+        "pickup_by": pickup_deadline(lines),
         "status": "待取餐",
     }
     stock = data.STOCK[store["id"]]
@@ -123,12 +140,29 @@ def cart_lines():
         lines.append({
             "item_id": item_id,
             "name": item["name"],
-            "expires_at": item["expires_at"],
+            "expires_at": data.expires_at(item, now()),
             "price": item["price"],
             "qty": qty,
             "subtotal": item["price"] * qty,
         })
     return lines
+
+
+def pickup_deadline(lines):
+    """最後取餐時間：取所有餐點中最早到期的有效期限。"""
+    if not lines:
+        return None
+    return min(line["expires_at"] for line in lines)
+
+
+@app.before_request
+def cancel_overdue_orders():
+    """超過最後取餐時間仍未取餐的訂單直接取消；餐點已過期，不退回庫存。"""
+    current = now()
+    for order in data.ORDERS:
+        if order["status"] == "待取餐" and current >= order["pickup_by"]:
+            order["status"] = "已取消"
+            order["cancel_reason"] = "逾期未取餐"
 
 
 @app.get("/orders")
@@ -170,6 +204,14 @@ def theme():
     if not target.startswith("/") or target.startswith("//"):
         target = "/"
     return redirect(target)
+
+
+@app.template_filter("datetime")
+def format_datetime(value):
+    """顯示為 2026/12/04 24:00；午夜顯示成前一天的 24:00，較符合「當天結束」的直覺。"""
+    if value.hour == 0 and value.minute == 0:
+        return (value - timedelta(days=1)).strftime("%Y/%m/%d 24:00")
+    return value.strftime("%Y/%m/%d %H:%M")
 
 
 @app.context_processor
