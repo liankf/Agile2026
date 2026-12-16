@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block title %}訂單記錄{% endblock %}
 
-{% macro order_body(order, store) %}
+{% macro order_body(order, store, status, label) %}
 <div class="order-head">
   <h2 class="figure">訂單 #{{ order.id }}</h2>
-  <span class="status{% if order.status == '已取消' %} status-muted{% endif %}">
-    {%- if order.status == "待取餐" %}<span class="dot" aria-hidden="true"></span>{% endif %}{{ order.status }}{% if order.cancel_reason %}（{{ order.cancel_reason }}）{% endif %}
+  <span class="status{% if status != '待取餐' %} status-muted{% endif %}">
+    {%- if status == "待取餐" %}<span class="dot" aria-hidden="true"></span>{% endif %}{{ label }}
   </span>
 </div>
 <div class="order-store">
@@ -13,7 +13,7 @@
   <p class="meta">{{ store.address }}</p>
 </div>
 {% if order.pickup_by %}
-<div class="pickup{% if order.status == '已取消' %} pickup-muted{% endif %}">
+<div class="pickup{% if status != '待取餐' %} pickup-muted{% endif %}">
   <p><span class="label">最後取餐時間</span><span class="figure">{{ order.pickup_by | datetime }}</span></p>
 </div>
 {% endif %}
@@ -33,7 +33,7 @@
 <p class="summary-row"><span class="label">折扣</span><span class="figure">−${{ order.original_total - order.total }}</span></p>
 <p class="order-total summary-total">
   <span class="label">應付合計</span>
-  <span class="amount"><span class="figure">${{ order.total }}</span>{% if order.status == "待取餐" %}<span class="pay">（到店付款）</span>{% endif %}</span>
+  <span class="amount"><span class="figure">${{ order.total }}</span>{% if status == "待取餐" %}<span class="pay">（到店付款）</span>{% endif %}</span>
 </p>
 </div>
 {% endmacro %}
@@ -46,30 +46,36 @@
 
 {% if rows %}
 <ul class="list">
-  {% for order, store, qr in rows %}
-    {% if order.status == "待取餐" %}
+  {% for order, store, status, label, cancellable, qr in rows %}
+    {% if status == "待取餐" %}
     <li class="ticket">
       <div class="ticket-face">
-        {{ order_body(order, store) }}
+        {{ order_body(order, store, status, label) }}
+        {% if cancellable %}
         <details class="cancel">
           <summary class="btn-text btn-danger">取消訂單</summary>
           <form method="post" action="{{ url_for('cancel_order', order_id=order.id) }}" class="cancel-confirm">
             <p>確定要取消訂單 #{{ order.id }} 嗎？取消後無法復原。</p>
             <button class="btn btn-danger-solid">確定取消訂單</button>
-            <a class="btn" href="{{ url_for('orders') }}">保留訂單</a>
+            <a class="btn" href="{{ url_for('orders') }}" data-dismiss-cancel>保留訂單</a>
           </form>
         </details>
+        {% else %}
+        <p class="meta">已無法取消</p>
+        {% endif %}
       </div>
       <div class="ticket-stub">
+        {% if qr %}
         <figure class="qr">
           <div role="img" aria-label="訂單 #{{ order.id }} 的結帳 QR code">{{ qr | safe }}</div>
           <figcaption>到店結帳時出示此 QR code</figcaption>
         </figure>
+        {% endif %}
       </div>
     </li>
     {% else %}
     <li class="card ticket-muted">
-      {{ order_body(order, store) }}
+      {{ order_body(order, store, status, label) }}
     </li>
     {% endif %}
   {% endfor %}

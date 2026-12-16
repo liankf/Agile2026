@@ -4,6 +4,14 @@ let queue = Promise.resolve();
 let leaving = false;
 
 addEventListener("beforeunload", () => { leaving = true; });
+document.addEventListener("click", (event) => {
+  const control = event.target.closest("[data-dismiss-cancel]");
+  if (!control) return;
+  event.preventDefault();
+  const confirmation = control.closest("details");
+  confirmation.open = false;
+  confirmation.querySelector("summary").focus();
+});
 document.addEventListener("submit", (event) => {
   const url = target(event.submitter);
   if (!event.target.matches("[data-no-reload]") || !url) {

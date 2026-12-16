@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}取餐核銷{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>取餐核銷</h1>
+</header>
+<div class="card empty">
+  <p>訂單 #{{ order.id }} · {{ label }}</p>
+  {% if pending %}
+  <form method="post">
+    <button class="btn btn-primary">確認已取餐</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

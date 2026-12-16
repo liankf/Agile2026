@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if request.endpoint == "pickup_order" %}<meta name="referrer" content="no-referrer">{% endif %}
   <title>{% block title %}{% endblock %}｜友善食光</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,11 +21,13 @@
         <a href="{{ url_for('cart') }}" class="{% if added %}cart-bump{% endif %}" {% if request.endpoint == "cart" %}aria-current="page"{% endif %}>購物車{% if cart_count %}（{{ cart_count }}）{% endif %}</a>
         <a href="{{ url_for('orders') }}" {% if request.endpoint == "orders" %}aria-current="page"{% endif %}>訂單</a>
       </nav>
+      {% if request.endpoint != "pickup_order" %}
       <nav class="user-switch" aria-label="切換使用者">
         {% for user in users %}
         <a href="{{ url_for(request.endpoint, user=user, category=category or None) }}" {% if user == user_id %}aria-current="true"{% endif %}>使用者 {{ user }}</a>
         {% endfor %}
       </nav>
+      {% endif %}
       <form method="post" action="{{ url_for('theme') }}" class="theme-form">
         <input type="hidden" name="next" value="{{ request.path }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
         <button name="theme" value="{{ other_theme }}" aria-label="切換成{{ theme_label }}主題">{{ theme_label }}</button>

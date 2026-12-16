@@ -1,6 +1,7 @@
 import fcntl
 import json
 import os
+import secrets
 import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -23,6 +24,7 @@ SORTS = {
 }
 
 TAIPEI = ZoneInfo("Asia/Taipei")
+CANCELLATION_WINDOW = timedelta(minutes=30)
 
 
 def now():
@@ -150,7 +152,7 @@ def release_state(exc):
 @app.url_defaults
 def carry_user(endpoint, values):
     user_id = getattr(g, "user_id", 1)
-    if endpoint != "static" and user_id != 1:
+    if endpoint not in ("static", "pickup_order") and user_id != 1:
         values.setdefault("user", user_id)
 
 
@@ -330,6 +332,7 @@ def checkout():
         "original_total": sum(line["original_subtotal"] for line in lines),
         "pickup_by": pickup_deadline(lines),
         "status": "待取餐",
+        "pickup_token": secrets.token_urlsafe(24),
     }
     stock = data.STOCK[store_id].copy()
     for line in lines:
@@ -390,15 +393,32 @@ def pickup_deadline(lines):
     return min((line["expires_at"] for line in lines if line["expires_at"]), default=None)
 
 
+def order_status(order, current):
+    status = order["status"]
+    if status == "已取消" and order.get("cancel_reason") == "逾期未取餐":
+        return "已逾期"
+    if status == "待取餐" and current >= order["pickup_by"]:
+        return "已逾期"
+    return status
+
+
+def status_label(status):
+    return "已領取" if status == "已完成" else status
+
+
+def can_cancel(order, status, current):
+    return status == "待取餐" and current < order["pickup_by"] - CANCELLATION_WINDOW
+
+
 @app.before_request
-def cancel_overdue_orders():
-    """超過最後取餐時間仍未取餐的訂單直接取消；餐點已過期，不退回庫存。"""
+def expire_overdue_orders():
+    """逾期未取餐的訂單標記為已逾期，庫存不回補。"""
     if not g.get("state_locked"):
         return
     current = now()
     orders = [
-        {**order, "status": "已取消", "cancel_reason": "逾期未取餐"}
-        if order["status"] == "待取餐" and current >= order["pickup_by"] else order
+        {**order, "status": "已逾期"}
+        if order["status"] != "已逾期" and order_status(order, current) == "已逾期" else order
         for order in data.ORDERS
     ]
     if orders != data.ORDERS:
@@ -407,12 +427,25 @@ def cancel_overdue_orders():
 
 @app.get("/orders")
 def orders():
+    current = now()
+    # 舊訂單在仍可取餐時取得並保存核銷碼。
+    updated = [
+        {**order, "pickup_token": secrets.token_urlsafe(24)}
+        if order["user_id"] == g.user_id and order_status(order, current) == "待取餐"
+        and not order.get("pickup_token") else order
+        for order in data.ORDERS
+    ]
+    if updated != data.ORDERS:
+        commit(next_orders=updated)
+
     rows = []
     for order in reversed(data.ORDERS):
         if order["user_id"] != g.user_id:
             continue
-        qr = qr_svg(order["id"]) if order["status"] == "待取餐" else None
-        rows.append((order, data.get_store(order["store_id"]), qr))
+        status = order_status(order, current)
+        qr = qr_svg(order) if status == "待取餐" and order.get("pickup_token") else None
+        rows.append((order, data.get_store(order["store_id"]), status,
+                     status_label(status), can_cancel(order, status, current), qr))
     return render_template("orders.html", rows=rows)
 
 
@@ -421,26 +454,49 @@ def cancel_order(order_id):
     order = data.get_order(order_id)
     if order is None or order["user_id"] != g.user_id:
         abort(404)
-    if order["status"] == "已取消":
-        flash(f"訂單 #{order_id} 之前已經取消了", "error")
+    current = now()
+    status = order_status(order, current)
+    if not can_cancel(order, status, current):
+        message = "已無法取消" if status == "待取餐" else status_label(status)
+        flash(f"訂單 #{order_id} {message}", "error")
     else:
         store_id = order["store_id"]
         stock = data.STOCK[store_id].copy()
         for line in order["lines"]:
             stock[line["item_id"]] = stock.get(line["item_id"], 0) + line["qty"]
-        orders = [
-            {**row, "status": "已取消"} if row["id"] == order_id else row
-            for row in data.ORDERS
-        ]
-        if commit(next_orders=orders, next_stock={**data.STOCK, store_id: stock}):
+        if commit(next_orders=orders_with_status(order_id, "已取消"),
+                  next_stock={**data.STOCK, store_id: stock}):
             flash(f"訂單 #{order_id} 已取消", "success")
         else:
             flash("無法取消訂單，請再試一次", "error")
     return redirect(url_for("orders"))
 
 
-def qr_svg(order_id):
-    return segno.make(f"ORDER-{order_id}", micro=False).svg_inline(scale=5.5, light="white")
+def orders_with_status(order_id, status):
+    return [{**order, "status": status} if order["id"] == order_id else order
+            for order in data.ORDERS]
+
+
+def qr_svg(order):
+    url = url_for("pickup_order", order_id=order["id"], token=order["pickup_token"], _external=True)
+    return segno.make(url, micro=False).svg_inline(scale=3, light="white")
+
+
+@app.route("/orders/<int:order_id>/pickup/<token>", methods=["GET", "POST"])
+def pickup_order(order_id, token):
+    order = data.get_order(order_id)
+    if not order or not order.get("pickup_token") or not secrets.compare_digest(
+        order["pickup_token"].encode(), token.encode()
+    ):
+        abort(404)
+
+    status = order_status(order, now())
+    if request.method == "POST" and status == "待取餐":
+        if commit(next_orders=orders_with_status(order_id, "已完成")):
+            return redirect(url_for("pickup_order", order_id=order_id, token=token), code=303)
+        flash("無法核銷訂單，請再試一次", "error")
+    return render_template("pickup.html", order=order, pending=status == "待取餐",
+                           label=status_label(status)), (409 if request.method == "POST" else 200)
 
 
 @app.post("/theme")

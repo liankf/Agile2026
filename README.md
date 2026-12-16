@@ -12,7 +12,7 @@ The customer-facing app for **7-ELEVEN 友善食光**: browse a store's unsold f
 - **Category filter** — narrow the storefront to one food category; the choice lives in the URL and survives sorting, adding to the cart, switching store and theme
 - **Demo users** — switch between two users from the header. Each user has a separate cart and order history, with shared store inventory.
 - **Cart** — each line shows the remaining quantity. The storefront and cart refresh automatically while visible. If inventory falls below the selected quantity, reduce it or remove the line. Remove expired or unlisted items before checkout.
-- **Orders** — checkout validates the entire cart against current inventory and saves the order, stock changes, and cleared cart together. A failed checkout preserves the cart. Pending orders include an in-store QR code and can be cancelled to return items to stock.
+- **Orders** — checkout validates the entire cart against current inventory and saves the order, stock changes, and cleared cart together. A failed checkout preserves the cart. Pending orders can be cancelled before the final 30 minutes of their pickup window, returning items to stock. The QR code opens a demo pickup confirmation page. Cancelled, collected, and expired orders cannot be redeemed.
 - **Theming** — light and dark themes, remembered for the session
 - **Progressive enhancement** — every action works without JavaScript; `static/no-reload.js` only removes the page reloads
 
