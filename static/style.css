@@ -151,6 +151,7 @@ main.container {
 .site-header .container {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   min-height: 56px;
 }
@@ -163,6 +164,23 @@ main.container {
 
 .site-header nav {
   margin-left: auto;
+}
+
+.site-header .user-switch {
+  margin-left: 0;
+}
+
+.site-header .user-switch [aria-current="true"] {
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .site-header .user-switch {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 
 .brand,
@@ -309,6 +327,14 @@ main.container {
 .btn-primary:hover {
   background: var(--text-2);
   border-color: var(--text-2);
+}
+
+.btn:disabled {
+  background: var(--raised);
+  border-color: var(--line);
+  color: var(--text-3);
+  cursor: not-allowed;
+  transform: none;
 }
 
 .btn-text {
@@ -564,6 +590,32 @@ main.container {
 
 .cart-line + .cart-line {
   border-top: 1px solid var(--line);
+}
+
+.cart-line.line-insufficient,
+.cart-line.line-unavailable {
+  margin: 8px -12px;
+  padding: 15px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+}
+
+.cart-line.line-insufficient {
+  border-color: var(--negative);
+}
+
+.cart-line.line-unavailable {
+  background: var(--raised);
+  color: var(--text-2);
+}
+
+.line-status {
+  color: var(--negative-text);
+  font-size: 14px;
+}
+
+.line-unavailable .line-status {
+  color: var(--text-2);
 }
 
 .line-info {

@@ -10,8 +10,9 @@ The customer-facing app for **7-ELEVEN 友善食光**: browse a store's unsold f
 
 - **Storefront** — items near expiry at a discount, with price, expiry and remaining stock per store; switch stores and sort by price or discount from the home page
 - **Category filter** — narrow the storefront to one food category; the choice lives in the URL and survives sorting, adding to the cart, switching store and theme
-- **Cart** — add and adjust quantities, capped by the store's remaining stock; cart actions update the page in place without a full reload
-- **Orders** — checkout issues an order with a QR code to present in store; pending orders can be cancelled, returning items to stock
+- **Demo users** — switch between two users from the header. Each user has a separate cart and order history, with shared store inventory.
+- **Cart** — each line shows the remaining quantity. The storefront and cart refresh automatically while visible. If inventory falls below the selected quantity, reduce it or remove the line. Remove expired or unlisted items before checkout.
+- **Orders** — checkout validates the entire cart against current inventory and saves the order, stock changes, and cleared cart together. A failed checkout preserves the cart. Pending orders include an in-store QR code and can be cancelled to return items to stock.
 - **Theming** — light and dark themes, remembered for the session
 - **Progressive enhancement** — every action works without JavaScript; `static/no-reload.js` only removes the page reloads
 
@@ -48,7 +49,7 @@ Every push to `main` is deployed automatically to **[agile.liankf.com](https://a
 3. Installs `requirements.txt` into the host's `.venv`.
 4. Restarts the `agile` systemd service.
 
-Orders and the cart are saved to `instance/orders.json` and `instance/cart.json` inside the checkout. `git reset --hard` leaves these untracked files alone, so they survive redeploys and restarts.
+Orders, carts and shared inventory are saved to `instance/reservation-state.json` inside the checkout. `git reset --hard` leaves this untracked file in place. If the state file does not exist, the app reads the legacy `instance/orders.json` and `instance/cart.json` as user 1's data and includes them in its first write.
 
 The host is expected to hold a checkout at `~/agile` with a virtualenv at `.venv` and a systemd unit named `agile`. Two repository secrets are required:
 
@@ -79,5 +80,5 @@ The host is expected to hold a checkout at `~/agile` with a virtualenv at `.venv
 
 ## Notes
 
-- All data lives in process memory (`data.py`). Nothing is persisted, so stock, carts and orders reset whenever the service restarts — including on every deploy.
+- Demo inventory keeps its original batch date after saving so item deadlines stay fixed across requests and restarts.
 - The UI is written in Traditional Chinese (`zh-Hant`).

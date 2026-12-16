@@ -16,9 +16,14 @@
   <header class="site-header">
     <div class="container">
       <a class="brand" href="{{ url_for('index') }}" {% if request.endpoint == "index" %}aria-current="page"{% endif %}>友善食光</a>
-      <nav aria-label="主選單">
+      <nav id="main-nav" aria-label="主選單">
         <a href="{{ url_for('cart') }}" class="{% if added %}cart-bump{% endif %}" {% if request.endpoint == "cart" %}aria-current="page"{% endif %}>購物車{% if cart_count %}（{{ cart_count }}）{% endif %}</a>
         <a href="{{ url_for('orders') }}" {% if request.endpoint == "orders" %}aria-current="page"{% endif %}>訂單</a>
+      </nav>
+      <nav class="user-switch" aria-label="切換使用者">
+        {% for user in users %}
+        <a href="{{ url_for(request.endpoint, user=user, category=category or None) }}" {% if user == user_id %}aria-current="true"{% endif %}>使用者 {{ user }}</a>
+        {% endfor %}
       </nav>
       <form method="post" action="{{ url_for('theme') }}" class="theme-form">
         <input type="hidden" name="next" value="{{ request.path }}{% if request.query_string %}?{{ request.query_string.decode() }}{% endif %}">
@@ -29,12 +34,14 @@
 
   <main id="main" class="container">
     <div id="messages" aria-live="polite">
+      {% if not request.headers.get("X-Live-Refresh") %}
       {% for category, message in get_flashed_messages(with_categories=true) %}
       <p class="flash flash-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}"><span class="dot" aria-hidden="true"></span>{{ message }}</p>
       {% endfor %}
+      {% endif %}
     </div>
 
-    <div id="content">
+    <div id="content" {% if request.endpoint in ("index", "cart") %}data-live{% endif %}>
       {% block content %}{% endblock %}
     </div>
   </main>

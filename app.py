@@ -1,12 +1,13 @@
+import fcntl
 import json
 import os
 import threading
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import segno
-from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
 import data
 
@@ -28,56 +29,159 @@ def now():
     return datetime.now(TAIPEI)
 
 
-# 訂單與購物車存在 instance/ 底下。部署只做 git reset --hard，不會動到沒被追蹤的檔案，
-# 所以重新部署、重開服務後都還在。
-ORDERS_FILE = Path(app.instance_path) / "orders.json"
-CART_FILE = Path(app.instance_path) / "cart.json"
+USERS = (1, 2)
+INSTANCE = Path(app.instance_path)
+STATE_FILE = INSTANCE / "reservation-state.json"
+CART_FILE = INSTANCE / "cart.json"
+ORDERS_FILE = INSTANCE / "orders.json"
+
+# 鎖住讀取、驗證及寫入，讓不同執行緒和程序依序處理共享庫存。
+STATE_LOCK = threading.Lock()
+loaded_version = None
+batch_date = now().date()
+carts = {}
+cart_stores = {}
 
 
-def write_json(path, value):
-    """先寫到這個執行緒專用的暫存檔再整個換上，同時有兩個請求在寫也不會寫壞檔案。"""
+def read_json(path, default):
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(value, ensure_ascii=False, default=datetime.isoformat), encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError:
-        app.logger.exception("無法寫入 %s，資料只保留在記憶體中", path)
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return default
 
 
-def save_orders():
-    write_json(ORDERS_FILE, data.ORDERS)
-
-
-def save_cart():
-    write_json(CART_FILE, data.CART)
-
-
-def load_cart():
-    if not CART_FILE.exists():
+def load_state():
+    global loaded_version, batch_date
+    try:
+        stat = STATE_FILE.stat()
+        version = (stat.st_ino, stat.st_mtime_ns)
+    except FileNotFoundError:
+        version = None
+    if carts and version == loaded_version:
         return
-    for item_id, qty in json.loads(CART_FILE.read_text(encoding="utf-8")).items():
-        if data.get_item(int(item_id)):  # JSON 的鍵是字串；已下架的品項直接略過
-            data.CART[int(item_id)] = qty
 
+    saved = read_json(STATE_FILE, None)
+    if saved is None:
+        saved = {
+            "carts": {"1": read_json(CART_FILE, {})},
+            "orders": read_json(ORDERS_FILE, []),
+        }
 
-def load_orders():
-    if not ORDERS_FILE.exists():
-        return
-    for order in json.loads(ORDERS_FILE.read_text(encoding="utf-8")):
+    carts.clear()
+    carts.update({user: {int(item): qty for item, qty in saved["carts"].get(str(user), {}).items()}
+                  for user in USERS})
+    cart_stores.clear()
+    cart_stores.update({int(user): store for user, store in saved.get("cart_stores", {}).items()})
+    batch_date = date.fromisoformat(saved["batch_date"]) if "batch_date" in saved else batch_date
+    data.ORDERS[:] = saved["orders"]
+    for order in data.ORDERS:
+        order.setdefault("user_id", 1)
         order["pickup_by"] = datetime.fromisoformat(order["pickup_by"])
         for line in order["lines"]:
-            line["expires_at"] = datetime.fromisoformat(line["expires_at"])
-        data.ORDERS.append(order)
-        # 庫存每次啟動都是新的一批：還在等取餐的訂單先扣掉，取消時退回才不會超過原本的數量
-        if order["status"] == "待取餐":
+            if line["expires_at"]:
+                line["expires_at"] = datetime.fromisoformat(line["expires_at"])
+        if "stock" not in saved and order["status"] == "待取餐":
             stock = data.STOCK[order["store_id"]]
             for line in order["lines"]:
                 stock[line["item_id"]] -= line["qty"]
+    if "stock" in saved:
+        data.STOCK.clear()
+        data.STOCK.update({int(store): {int(item): qty for item, qty in stock.items()}
+                           for store, stock in saved["stock"].items()})
+    loaded_version = version
+
+
+def commit(*, next_carts=None, next_stores=None, next_orders=None, next_stock=None):
+    global loaded_version
+    next_carts = carts if next_carts is None else next_carts
+    next_stores = cart_stores if next_stores is None else next_stores
+    next_orders = data.ORDERS if next_orders is None else next_orders
+    next_stock = data.STOCK if next_stock is None else next_stock
+    state = {
+        "carts": next_carts, "cart_stores": next_stores, "orders": next_orders,
+        "stock": next_stock, "batch_date": batch_date.isoformat(),
+    }
+    temporary = STATE_FILE.with_suffix(".tmp")
+    try:
+        temporary.write_text(json.dumps(state, ensure_ascii=False, default=datetime.isoformat), encoding="utf-8")
+        stat = temporary.stat()
+        os.replace(temporary, STATE_FILE)
+    except OSError:
+        app.logger.exception("無法儲存預訂資料")
+        return False
+
+    if next_carts is not carts:
+        carts.update(next_carts)
+    if next_stores is not cart_stores:
+        cart_stores.update(next_stores)
+    if next_orders is not data.ORDERS:
+        data.ORDERS[:] = next_orders
+    if next_stock is not data.STOCK:
+        data.STOCK.update(next_stock)
+    loaded_version = (stat.st_ino, stat.st_mtime_ns)
+    return True
+
+
+@app.before_request
+def acquire_state():
+    if request.endpoint == "static" or request.endpoint is None:
+        return
+    user = request.args.get("user", "1")
+    if user not in ("1", "2"):
+        abort(400)
+    g.user_id = int(user)
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_LOCK.acquire()
+    g.state_locked = True
+    g.state_lock_file = STATE_FILE.with_suffix(".lock").open("a")
+    fcntl.flock(g.state_lock_file, fcntl.LOCK_EX)
+    load_state()
+
+
+@app.teardown_request
+def release_state(exc):
+    if g.pop("state_locked", False):
+        lock_file = g.pop("state_lock_file", None)
+        if lock_file is not None:
+            lock_file.close()
+        STATE_LOCK.release()
+
+
+@app.url_defaults
+def carry_user(endpoint, values):
+    user_id = getattr(g, "user_id", 1)
+    if endpoint != "static" and user_id != 1:
+        values.setdefault("user", user_id)
+
+
+def active_cart():
+    return carts[g.user_id]
 
 
 def current_store():
-    return data.get_store(session.get("store_id", data.STORES[0]["id"]))
+    selected = session.get(f"store_{g.user_id}", session.get("store_id") if g.user_id == 1 else None)
+    store_id = cart_stores.get(g.user_id, selected) if active_cart() else selected
+    return data.get_store(store_id) or data.STORES[0]
+
+
+def save_cart(items):
+    if not commit(next_carts={**carts, g.user_id: items},
+                  next_stores={**cart_stores, g.user_id: current_store()["id"]}):
+        flash("無法儲存購物車，請再試一次", "error")
+        return False
+    return True
+
+
+def expires_at(item, current):
+    return data.expires_at(item, datetime.combine(batch_date, current.timetz()))
+
+
+def item_status(item, expiry, current):
+    if item is None or not item.get("listed", True):
+        return "unlisted"
+    if expiry <= current:
+        return "expired"
+    return ""
 
 
 def current_category():
@@ -91,11 +195,13 @@ def current_category():
 def index():
     store = current_store()
     stock = data.STOCK[store["id"]]
+    current = now()
     category = current_category()
-    sort = session.get("sort", "default")
-    items = sorted_items(sort, stock)
+    sort = session.get(f"sort_{g.user_id}", session.get("sort", "default") if g.user_id == 1 else "default")
+    items = sorted_items(sort, stock, current)
     if category:
         items = [item for item in items if item["category"] == category]
+    expires = {item["id"]: expires_at(item, current) for item in items}
     return render_template(
         "index.html",
         stores=data.STORES,
@@ -104,8 +210,9 @@ def index():
         category=category,
         items=items,
         stock=stock,
-        expires={item["id"]: data.expires_at(item, now()) for item in items},
-        cart=data.CART,
+        expires=expires,
+        statuses={item["id"]: item_status(item, expires[item["id"]], current) for item in items},
+        cart=active_cart(),
         added=request.args.get("added", type=int),
         sorts=SORTS,
         sort=sort,
@@ -119,10 +226,10 @@ def select_store():
         abort(400)
     category = current_category()
     current = current_store()
-    if data.CART and store["id"] != current["id"]:
+    if active_cart() and store["id"] != current["id"]:
         flash(f"購物車裡還有「{current['name']}」的餐點，請先送出訂單或移除餐點，再切換門市", "error")
     else:
-        session["store_id"] = store["id"]
+        session[f"store_{g.user_id}"] = store["id"]
     return redirect(url_for("index", category=category or None))
 
 
@@ -130,18 +237,18 @@ def select_store():
 def select_sort(sort):
     if sort not in SORTS:
         abort(404)
-    session["sort"] = sort
+    session[f"sort_{g.user_id}"] = sort
     return redirect(url_for("index", category=current_category() or None))
 
 
-def sorted_items(sort, stock):
+def sorted_items(sort, stock, current):
     field, _, direction = sort.partition("-")
-    items = data.ITEMS
+    items = [item for item in data.ITEMS if item.get("listed", True)]
     if field == "price":
         items = sorted(items, key=lambda item: item["price"], reverse=direction == "desc")
     elif field == "discount":
         items = sorted(items, key=lambda item: 1 - item["price"] / item["original_price"], reverse=direction == "desc")
-    return sorted(items, key=lambda item: stock[item["id"]] == 0)
+    return sorted(items, key=lambda item: not stock.get(item["id"], 0) or expires_at(item, current) <= current)
 
 
 @app.get("/cart")
@@ -154,6 +261,7 @@ def cart():
         total=total,
         original_total=sum(line["original_subtotal"] for line in lines),
         pickup_by=pickup_deadline(lines),
+        can_checkout=all(not line["status"] for line in lines),
         store=current_store(),
     )
 
@@ -181,19 +289,24 @@ def cart_increase(item_id):
 
 @app.post("/cart/<int:item_id>/decrease")
 def cart_decrease(item_id):
-    qty = data.CART.get(item_id, 0) - 1
-    if qty > 0:
-        data.CART[item_id] = qty
+    items = active_cart().copy()
+    item = data.get_item(item_id)
+    current = now()
+    if item_status(item, expires_at(item, current) if item else None, current):
+        return redirect(url_for("cart"))
+    if items.get(item_id, 0) > 1:
+        items[item_id] -= 1
     else:
-        data.CART.pop(item_id, None)
-    save_cart()
+        items.pop(item_id, None)
+    save_cart(items)
     return redirect(url_for("cart"))
 
 
 @app.post("/cart/<int:item_id>/remove")
 def cart_remove(item_id):
-    data.CART.pop(item_id, None)
-    save_cart()
+    items = active_cart().copy()
+    items.pop(item_id, None)
+    save_cart(items)
     return redirect(url_for("cart"))
 
 
@@ -203,79 +316,101 @@ def checkout():
     if not lines:
         flash("購物車是空的，沒有送出訂單", "error")
         return redirect(url_for("cart"))
-    store = current_store()
+    if any(line["status"] for line in lines):
+        flash("預訂失敗，商品庫存或狀態已變更。請調整購物車後再試。", "error")
+        return redirect(url_for("cart"))
+
+    store_id = current_store()["id"]
     order = {
-        "id": len(data.ORDERS) + 1,
-        "store_id": store["id"],
+        "id": max((order["id"] for order in data.ORDERS), default=0) + 1,
+        "user_id": g.user_id,
+        "store_id": store_id,
         "lines": lines,
         "total": sum(line["subtotal"] for line in lines),
         "original_total": sum(line["original_subtotal"] for line in lines),
         "pickup_by": pickup_deadline(lines),
         "status": "待取餐",
     }
-    stock = data.STOCK[store["id"]]
+    stock = data.STOCK[store_id].copy()
     for line in lines:
         stock[line["item_id"]] -= line["qty"]
-    data.ORDERS.append(order)
-    save_orders()
-    data.CART.clear()
-    save_cart()
+    if not commit(next_orders=[*data.ORDERS, order],
+                  next_carts={**carts, g.user_id: {}},
+                  next_stock={**data.STOCK, store_id: stock}):
+        flash("建立訂單失敗，請再試一次", "error")
+        return redirect(url_for("cart"))
     flash(f"訂單 #{order['id']} 已送出，請到店付款取餐", "success")
     return redirect(url_for("orders"))
 
 
 def add_one(item):
-    stock = data.STOCK[current_store()["id"]][item["id"]]
-    qty = data.CART.get(item["id"], 0)
+    current = now()
+    if item_status(item, expires_at(item, current), current):
+        flash(f"「{item['name']}」目前無法預訂", "error")
+        return False
+    item_id = item["id"]
+    stock = data.STOCK[current_store()["id"]].get(item_id, 0)
+    qty = active_cart().get(item_id, 0)
     if qty >= stock:
         flash(f"「{item['name']}」庫存只剩 {stock} 份，無法再增加", "error")
         return False
-    data.CART[item["id"]] = qty + 1
-    save_cart()
-    return True
+    return save_cart({**active_cart(), item_id: qty + 1})
 
 
 def cart_lines():
     lines = []
-    for item_id, qty in data.CART.items():
+    current = now()
+    stock = data.STOCK[current_store()["id"]]
+    for item_id, qty in active_cart().items():
         item = data.get_item(item_id)
+        expiry = expires_at(item, current) if item else None
+        in_stock = max(0, stock.get(item_id, 0))
+        status = item_status(item, expiry, current)
+        if not status and qty > in_stock:
+            status = "insufficient"
+        price = item["price"] if item else 0
+        original_price = item["original_price"] if item else 0
         lines.append({
             "item_id": item_id,
-            "name": item["name"],
-            "expires_at": data.expires_at(item, now()),
-            "price": item["price"],
+            "name": item["name"] if item else f"商品 #{item_id}",
+            "expires_at": expiry,
+            "price": price,
             "qty": qty,
-            "subtotal": item["price"] * qty,
-            "original_subtotal": item["original_price"] * qty,
+            "subtotal": price * qty,
+            "original_subtotal": original_price * qty,
+            "stock": in_stock,
+            "remaining": max(0, in_stock - qty),
+            "status": status,
         })
     return lines
 
 
 def pickup_deadline(lines):
     """最後取餐時間：取所有餐點中最早到期的有效期限。"""
-    if not lines:
-        return None
-    return min(line["expires_at"] for line in lines)
+    return min((line["expires_at"] for line in lines if line["expires_at"]), default=None)
 
 
 @app.before_request
 def cancel_overdue_orders():
     """超過最後取餐時間仍未取餐的訂單直接取消；餐點已過期，不退回庫存。"""
+    if not g.get("state_locked"):
+        return
     current = now()
-    changed = False
-    for order in data.ORDERS:
-        if order["status"] == "待取餐" and current >= order["pickup_by"]:
-            order["status"] = "已取消"
-            order["cancel_reason"] = "逾期未取餐"
-            changed = True
-    if changed:
-        save_orders()
+    orders = [
+        {**order, "status": "已取消", "cancel_reason": "逾期未取餐"}
+        if order["status"] == "待取餐" and current >= order["pickup_by"] else order
+        for order in data.ORDERS
+    ]
+    if orders != data.ORDERS:
+        commit(next_orders=orders)
 
 
 @app.get("/orders")
 def orders():
     rows = []
     for order in reversed(data.ORDERS):
+        if order["user_id"] != g.user_id:
+            continue
         qr = qr_svg(order["id"]) if order["status"] == "待取餐" else None
         rows.append((order, data.get_store(order["store_id"]), qr))
     return render_template("orders.html", rows=rows)
@@ -284,17 +419,23 @@ def orders():
 @app.post("/orders/<int:order_id>/cancel")
 def cancel_order(order_id):
     order = data.get_order(order_id)
-    if order is None:
+    if order is None or order["user_id"] != g.user_id:
         abort(404)
     if order["status"] == "已取消":
         flash(f"訂單 #{order_id} 之前已經取消了", "error")
     else:
-        order["status"] = "已取消"
-        stock = data.STOCK[order["store_id"]]
+        store_id = order["store_id"]
+        stock = data.STOCK[store_id].copy()
         for line in order["lines"]:
-            stock[line["item_id"]] += line["qty"]
-        save_orders()
-        flash(f"訂單 #{order_id} 已取消", "success")
+            stock[line["item_id"]] = stock.get(line["item_id"], 0) + line["qty"]
+        orders = [
+            {**row, "status": "已取消"} if row["id"] == order_id else row
+            for row in data.ORDERS
+        ]
+        if commit(next_orders=orders, next_stock={**data.STOCK, store_id: stock}):
+            flash(f"訂單 #{order_id} 已取消", "success")
+        else:
+            flash("無法取消訂單，請再試一次", "error")
     return redirect(url_for("orders"))
 
 
@@ -322,15 +463,14 @@ def format_datetime(value):
     return value.strftime("%Y/%m/%d %H:%M")
 
 
-load_orders()
-load_cart()
-
 @app.context_processor
 def template_globals():
     theme = session.get("theme", "light")
     other = "light" if theme == "dark" else "dark"
     return {
-        "cart_count": sum(data.CART.values()),
+        "cart_count": sum(active_cart().values()),
+        "users": USERS,
+        "user_id": g.user_id,
         "theme": theme,
         "other_theme": other,
         "theme_label": "淺色" if other == "light" else "深色",

@@ -35,11 +35,9 @@ ITEMS = [
 
 CATEGORIES = list(dict.fromkeys(item["category"] for item in ITEMS))
 
-# 有效期限以「第幾天 + 時間」描述（0 = 今天、1 = 明天），
-# 由 expires_at() 換算成實際的日期時間，讓示範資料每天都是新的一批。
+# 有效期限以「批次日期 + 天數 + 時間」描述，由 expires_at() 換算成實際日期時間。
 
 STOCK = {}
-CART = {}
 ORDERS = []
 
 
@@ -47,19 +45,18 @@ def reset():
     STOCK.clear()
     STOCK.update({
         1: {1: 4, 2: 2, 3: 6, 4: 3, 5: 4, 6: 1, 7: 2, 8: 5, 9: 3, 10: 1, 11: 0, 12: 2,
-            13: 3, 14: 0, 15: 2, 16: 4, 17: 1, 18: 2, 19: 0, 20: 6, 21: 2, 22: 3, 23: 7, 24: 1},
+            13: 3, 14: 0, 15: 2, 16: 4, 17: 1, 18: 2, 19: 0, 20: 1, 21: 2, 22: 3, 23: 7, 24: 1},
         2: {1: 2, 2: 3, 3: 0, 4: 1, 5: 5, 6: 2, 7: 4, 8: 4, 9: 6, 10: 0, 11: 3, 12: 1,
             13: 1, 14: 3, 15: 0, 16: 2, 17: 5, 18: 0, 19: 3, 20: 2, 21: 4, 22: 1, 23: 2, 24: 3},
         3: {1: 0, 2: 4, 3: 2, 4: 5, 5: 0, 6: 3, 7: 1, 8: 2, 9: 1, 10: 2, 11: 4, 12: 0,
             13: 2, 14: 4, 15: 3, 16: 0, 17: 2, 18: 4, 19: 2, 20: 0, 21: 1, 22: 5, 23: 3, 24: 8},
     })
-    CART.clear()
     ORDERS.clear()
 
 
-def expires_at(item, now):
+def expires_at(item, batch):
     hours, minutes = map(int, item["expires_time"].split(":"))
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    midnight = batch.replace(hour=0, minute=0, second=0, microsecond=0)
     return midnight + timedelta(days=item["expires_day"], hours=hours, minutes=minutes)
 
 

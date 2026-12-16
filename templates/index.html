@@ -29,10 +29,11 @@
 
 <ul class="list item-grid">
   {% for item in items %}
-  {% set in_stock = stock[item.id] %}
+  {% set in_stock = [stock.get(item.id, 0), 0] | max %}
   {% set in_cart = cart.get(item.id, 0) %}
-  {% set available = in_stock - in_cart %}
-  <li class="card item{% if not in_stock %} sold-out{% endif %}">
+  {% set available = [in_stock - in_cart, 0] | max %}
+  {% set expired = statuses[item.id] == "expired" %}
+  <li class="card item{% if not in_stock or expired %} sold-out{% endif %}">
     <div class="item-info">
       <div class="item-title">
         <h2>{{ item.name }}</h2>
@@ -49,11 +50,13 @@
           <i class="{% if loop.index0 >= available %}taken{% endif %}{% if loop.index0 == available and added == item.id %} just-taken{% endif %}"></i>
           {% endfor %}
         </span>
-        剩餘 {{ available }} 份{% if in_cart %}，已有 {{ in_cart }} 份在購物車{% endif %}
+        剩餘 {{ 0 if expired else available }} 份{% if in_cart %}，已有 {{ in_cart }} 份在購物車{% endif %}
       </p>
       <p class="detail"><span class="label">有效期限</span><span class="figure">{{ expires[item.id] | datetime }}</span></p>
     </div>
-    {% if not in_stock %}
+    {% if expired %}
+    <p class="item-note">該商品已到期限</p>
+    {% elif not in_stock %}
     <p class="item-note">已售完</p>
     {% elif not available %}
     <p class="item-note">已在購物車</p>
